@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32 Gateway | Sketch Edition</title>
+    <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg-paper:   #F4F0E6;
+            --bg-card:    #FDFBF7;
+            --text-main:  #2C2A28;
+            --text-muted: #827C75;
+            --border-ink: #3E3B38;
+            --shadow-color: #D6D0C4;
+            --accent-red:   #C86F54;
+            --accent-green: #608060;
+            --accent-blue:  #4A6FA5;
+            --font-serif: 'Crimson Pro', serif;
+            --font-mono:  'JetBrains Mono', monospace;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; }
+
+        body {
+            background-color: var(--bg-paper);
+            background-image: radial-gradient(var(--shadow-color) 1px, transparent 1px);
+            background-size: 20px 20px;
+            color: var(--text-main);
+            font-family: system-ui, -apple-system, sans-serif;
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container { max-width: 900px; width: 100%; }
+
+        /* ── Header ─────────────────────────────────────── */
+        header { margin-bottom: 40px; position: relative; }
+
+        h1 {
+            font-family: var(--font-serif);
+            font-size: 36px; font-weight: 600;
+            margin: 0 0 5px 0; letter-spacing: 0.5px;
+        }
+
+        .squiggle { position: absolute; left: 0; bottom: -15px; width: 240px; height: 15px; }
+
+        .status-bar { display: flex; gap: 15px; margin-top: 25px; flex-wrap: wrap; }
+
+        .badge {
+            display: flex; align-items: center;
+            padding: 6px 14px;
+            border: 1.5px solid var(--border-ink);
+            border-radius: 20px 8px 20px 8px;
+            font-family: var(--font-mono); font-size: 12px;
+            background: var(--bg-card);
+            box-shadow: 2px 2px 0 var(--shadow-color);
+        }
+
+        .dot { width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; border: 1px solid var(--border-ink); }
+        .dot.online  { background-color: var(--accent-green); }
+        .dot.offline { background-color: var(--accent-red); }
+        .dot.pulse   { animation: blink 1s step-start infinite; }
+
+        @keyframes blink { 50% { opacity: 0.2; } }
+
+        /* ── Cards ──────────────────────────────────────── */
+        .sketch-card {
+            background-color: var(--bg-card);
+            border: 2px solid var(--border-ink);
+            border-radius: 4px 8px 3px 6px;
+            box-shadow: 5px 5px 0 var(--shadow-color);
+            padding: 25px;
+            margin-bottom: 35px;
+            position: relative;
+        }
+
+        .sketch-card::before {
+            content: '';
+            position: absolute; top: -8px; left: 50%; transform: translateX(-50%) rotate(-2deg);
+            width: 60px; height: 16px;
+            background-color: rgba(214,208,196,0.6);
+            border: 1px solid rgba(62,59,56,0.2);
+        }
+
+        .section-title {
+            font-family: var(--font-serif); font-size: 20px; font-weight: 600;
+            margin-top: 0; margin-bottom: 20px;
+            display: flex; align-items: center; gap: 10px;
+        }
+
+        /* ── Telemetry metrics ──────────────────────────── */
+        .dashboard-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 20px; }
+
+        .metric-box {
+            border: 1px dashed var(--border-ink);
+            padding: 15px; background: var(--bg-paper); text-align: center;
+        }
+
+        .metric-label { font-family: var(--font-serif); font-style: italic; color: var(--text-muted); font-size: 15px; margin-bottom: 5px; }
+        .metric-value { font-family: var(--font-mono); font-size: 22px; font-weight: 500; }
+
+        /* ── Waveform ───────────────────────────────────── */
+        .chart-wrapper {
+            position: relative;
+            height: 220px;
+            margin-top: 20px;
+        }
+
+        .chart-legend {
+            display: flex; gap: 20px; margin-bottom: 12px; flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex; align-items: center; gap: 6px;
+            font-family: var(--font-mono); font-size: 12px;
+        }
+
+        .legend-swatch {
+            width: 28px; height: 3px; border-radius: 2px;
+        }
+
+        /* ── Controls ───────────────────────────────────── */
+        .controls-flex { display: flex; gap: 15px; flex-wrap: wrap; align-items: center; }
+
+        button {
+            background: var(--bg-card);
+            border: 1.5px solid var(--border-ink);
+            color: var(--border-ink);
+            padding: 10px 20px;
+            font-family: var(--font-mono); font-size: 14px; font-weight: 500;
+            cursor: pointer;
+            box-shadow: 3px 3px 0 var(--shadow-color);
+            transition: all 0.1s ease;
+            border-radius: 3px 5px 2px 4px;
+        }
+
+        button:hover   { transform: translate(1px,1px); box-shadow: 2px 2px 0 var(--shadow-color); background: var(--border-ink); color: var(--bg-card); }
+        button:active  { transform: translate(3px,3px); box-shadow: none; }
+
+        button.danger  { border-color: var(--accent-red); color: var(--accent-red); }
+        button.danger:hover { background: var(--accent-red); color: var(--bg-card); }
+
+        input[type="text"] {
+            flex-grow: 1;
+            background: transparent; border: none;
+            border-bottom: 2px dashed var(--text-muted);
+            padding: 10px 5px;
+            font-family: var(--font-mono); font-size: 14px; color: var(--text-main);
+            outline: none; transition: border-color 0.3s;
+        }
+        input[type="text"]:focus { border-bottom: 2px solid var(--accent-red); }
+
+        /* ── Log terminal ───────────────────────────────── */
+        .terminal-wrapper {
+            background-color: var(--bg-card);
+            border: 2px solid var(--border-ink);
+            border-radius: 4px;
+            height: 300px; overflow-y: auto;
+            background-image: repeating-linear-gradient(transparent, transparent 31px, rgba(214,208,196,0.5) 31px, rgba(214,208,196,0.5) 32px);
+            line-height: 32px; padding: 0 20px;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.02), 5px 5px 0 var(--shadow-color);
+        }
+
+        .log-entry { font-family: var(--font-mono); font-size: 13px; display: flex; gap: 15px; }
+        .log-time  { color: var(--text-muted); font-size: 12px; flex-shrink: 0; }
+        .log-tag   { width: 40px; display: inline-block; text-align: center; font-weight: 600; flex-shrink: 0; }
+        .tag-SYS   { color: var(--text-muted); }
+        .tag-HB    { color: var(--accent-green); }
+        .tag-CMD   { color: var(--accent-red); }
+        .tag-RAW   { color: var(--text-main); }
+        .tag-ERR   { color: red; }
+
+        /* ── Signal stats bar ───────────────────────────── */
+        .signal-stats {
+            display: grid; grid-template-columns: repeat(4,1fr); gap: 12px;
+            margin-top: 16px;
+        }
+
+        .stat-item {
+            background: var(--bg-paper);
+            border: 1px dashed var(--border-ink);
+            padding: 10px 14px;
+            font-family: var(--font-mono); font-size: 12px;
+        }
+        .stat-label { color: var(--text-muted); margin-bottom: 3px; }
+        .stat-val   { font-size: 15px; font-weight: 500; }
+    </style>
+</head>
+<body>
+<div class="container">
+
+    <!-- Header -->
+    <header>
+        <h1>ESP32 Gateway</h1>
+        <svg class="squiggle" viewBox="0 0 240 15" xmlns="http://www.w3.org/2000/svg">
+            <path d="M 0,10 Q 20,0 40,10 T 80,10 T 120,10 T 160,10 T 200,10 T 240,10"
+                  fill="none" stroke="var(--accent-red)" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <div class="status-bar">
+            <div class="badge">
+                <span id="http-dot" class="dot"></span>
+                HTTP : <span id="http-status" style="margin-left:5px;">Checking…</span>
+            </div>
+            <div class="badge">
+                <span id="ws-dot" class="dot"></span>
+                WS : <span id="ws-status" style="margin-left:5px;">Connecting…</span>
+            </div>
+            <div class="badge">
+                <span class="dot online pulse"></span>
+                Msgs : <span id="msg-count" style="margin-left:5px;">0</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Telemetry -->
+    <div class="sketch-card">
+        <h2 class="section-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+            Telemetry
+        </h2>
+        <div class="dashboard-grid">
+            <div class="metric-box">
+                <div class="metric-label">Sequence</div>
+                <div class="metric-value" id="val-seq">--</div>
+            </div>
+            <div class="metric-box">
+                <div class="metric-label">Uptime (s)</div>
+                <div class="metric-value" id="val-uptime">--</div>
+            </div>
+            <div class="metric-box">
+                <div class="metric-label">Free Heap (B)</div>
+                <div class="metric-value" id="val-heap">--</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Waveform -->
+    <div class="sketch-card">
+        <h2 class="section-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            Signal Waveform
+        </h2>
+
+        <div class="chart-legend">
+            <div class="legend-item">
+                <div class="legend-swatch" style="background:var(--accent-green);"></div>
+                Free Heap (B)
+            </div>
+            <div class="legend-item">
+                <div class="legend-swatch" style="background:var(--accent-blue);"></div>
+                Uptime (s)
+            </div>
+        </div>
+
+        <div class="chart-wrapper">
+            <canvas id="waveChart"></canvas>
+        </div>
+
+        <div class="signal-stats">
+            <div class="stat-item">
+                <div class="stat-label">Heap Min</div>
+                <div class="stat-val" id="heap-min">--</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">Heap Max</div>
+                <div class="stat-val" id="heap-max">--</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">Heap Avg</div>
+                <div class="stat-val" id="heap-avg">--</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">Packet Rate</div>
+                <div class="stat-val" id="pkt-rate">-- /s</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Command Center -->
+    <div class="sketch-card">
+        <h2 class="section-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 16 16 12 12 8"></polyline><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+            Command Center
+        </h2>
+        <div class="controls-flex">
+            <button onclick="sendCmd('ping')">Send Ping</button>
+            <button onclick="sendCmd('led:on')">LED ON</button>
+            <button onclick="sendCmd('led:off')">LED OFF</button>
+            <input type="text" id="custom-cmd" placeholder="Custom payload…" onkeypress="if(event.key==='Enter') sendCustom()">
+            <button onclick="sendCustom()">Execute</button>
+            <button class="danger" onclick="clearChart()">Clear Chart</button>
+        </div>
+    </div>
+
+    <!-- Live Logs -->
+    <h2 class="section-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+        Live Logs
+    </h2>
+    <div class="terminal-wrapper" id="log-container"></div>
+
+</div>
+
+<script>
+// ── Config ────────────────────────────────────────────────────
+const HTTP_URL = 'http://127.0.0.1:8000/health';
+const WS_URL   = 'ws://127.0.0.1:8000/ws';
+const MAX_POINTS = 60;   // 保留最近 60 个点
+
+// ── State ─────────────────────────────────────────────────────
+let ws = null;
+let msgCount  = 0;
+let heapData  = [];
+let uptimeData = [];
+let timeLabels = [];
+let heapAll   = [];
+let lastMsgTs = null;
+let rateTimer = null;
+
+// ── Log ──────────────────────────────────────────────────────
+const logEl = document.getElementById('log-container');
+
+function appendLog(type, message) {
+    const time = new Date().toLocaleTimeString('en-US', { hour12:false });
+    const div  = document.createElement('div');
+    div.className = 'log-entry';
+    const safe = message.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    div.innerHTML = `<span class="log-time">${time}</span><span class="log-tag tag-${type}">[${type}]</span><span>${safe}</span>`;
+    logEl.appendChild(div);
+    // 超过 200 行时删除最旧的
+    if (logEl.children.length > 200) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ── Chart.js 初始化 ───────────────────────────────────────────
+const ctx = document.getElementById('waveChart').getContext('2d');
+
+const chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+        labels: [],
+        datasets: [
+            {
+                label: 'Free Heap (B)',
+                data: [],
+                borderColor: '#608060',
+                backgroundColor: 'rgba(96,128,96,0.08)',
+                borderWidth: 1.5,
+                pointRadius: 2,
+                pointHoverRadius: 4,
+                tension: 0.35,
+                fill: true,
+                yAxisID: 'y',
+            },
+            {
+                label: 'Uptime (s)',
+                data: [],
+                borderColor: '#4A6FA5',
+                backgroundColor: 'transparent',
+                borderWidth: 1.5,
+                pointRadius: 0,
+                tension: 0.35,
+                fill: false,
+                yAxisID: 'y2',
+                borderDash: [4, 3],
+            }
+        ]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 150 },
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+            x: {
+                grid: { color: 'rgba(130,124,117,0.15)' },
+                ticks: {
+                    font: { family: "'JetBrains Mono', monospace", size: 10 },
+                    color: '#827C75',
+                    maxRotation: 0,
+                    maxTicksLimit: 10,
+                }
+            },
+            y: {
+                position: 'left',
+                grid: { color: 'rgba(130,124,117,0.15)' },
+                ticks: {
+                    font: { family: "'JetBrains Mono', monospace", size: 10 },
+                    color: '#608060',
+                    callback: v => (v >= 1000 ? (v/1000).toFixed(0)+'k' : v),
+                },
+                title: { display: true, text: 'Heap (B)', color: '#608060', font: { size: 11 } }
+            },
+            y2: {
+                position: 'right',
+                grid: { drawOnChartArea: false },
+                ticks: {
+                    font: { family: "'JetBrains Mono', monospace", size: 10 },
+                    color: '#4A6FA5',
+                },
+                title: { display: true, text: 'Uptime (s)', color: '#4A6FA5', font: { size: 11 } }
+            }
+        },
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                backgroundColor: '#FDFBF7',
+                borderColor: '#3E3B38',
+                borderWidth: 1,
+                titleColor: '#2C2A28',
+                bodyColor: '#2C2A28',
+                titleFont: { family: "'JetBrains Mono', monospace", size: 11 },
+                bodyFont:  { family: "'JetBrains Mono', monospace", size: 11 },
+            }
+        }
+    }
+});
+
+// ── Push data point ──────────────────────────────────────────
+function pushPoint(heap, uptime) {
+    const label = new Date().toLocaleTimeString('en-US', { hour12:false });
+
+    chart.data.labels.push(label);
+    chart.data.datasets[0].data.push(heap);
+    chart.data.datasets[1].data.push(uptime);
+
+    if (chart.data.labels.length > MAX_POINTS) {
+        chart.data.labels.shift();
+        chart.data.datasets[0].data.shift();
+        chart.data.datasets[1].data.shift();
+    }
+
+    chart.update('none'); // 不触发动画，保持流畅
+
+    // 统计
+    heapAll.push(heap);
+    document.getElementById('heap-min').textContent = Math.min(...heapAll).toLocaleString();
+    document.getElementById('heap-max').textContent = Math.max(...heapAll).toLocaleString();
+    document.getElementById('heap-avg').textContent = Math.round(heapAll.reduce((a,b)=>a+b,0)/heapAll.length).toLocaleString();
+
+    // 更新包速率（每 2s 计算一次）
+    const now = Date.now();
+    if (lastMsgTs) {
+        const dt = (now - lastMsgTs) / 1000;
+        document.getElementById('pkt-rate').textContent = dt > 0 ? (1/dt).toFixed(2)+' /s' : '-- /s';
+    }
+    lastMsgTs = now;
+}
+
+function clearChart() {
+    chart.data.labels = [];
+    chart.data.datasets[0].data = [];
+    chart.data.datasets[1].data = [];
+    chart.update();
+    heapAll = [];
+    ['heap-min','heap-max','heap-avg'].forEach(id => document.getElementById(id).textContent = '--');
+    document.getElementById('pkt-rate').textContent = '-- /s';
+    appendLog('SYS', 'Chart cleared.');
+}
+
+// ── HTTP health check ────────────────────────────────────────
+fetch(HTTP_URL)
+    .then(r => r.json())
+    .then(d => {
+        document.getElementById('http-status').textContent = 'Online';
+        document.getElementById('http-dot').classList.add('online');
+        appendLog('SYS', 'Backend /health: ' + d.status);
+    })
+    .catch(() => {
+        document.getElementById('http-status').textContent = 'Unreachable';
+        document.getElementById('http-dot').classList.add('offline');
+        appendLog('ERR', 'HTTP Backend unreachable — make sure python run.py is running');
+    });
+
+// ── WebSocket ────────────────────────────────────────────────
+function connectWS() {
+    appendLog('SYS', 'Connecting WebSocket…');
+    ws = new WebSocket(WS_URL);
+
+    ws.onopen = () => {
+        document.getElementById('ws-status').textContent = 'Connected';
+        const dot = document.getElementById('ws-dot');
+        dot.classList.remove('offline');
+        dot.classList.add('online', 'pulse');
+        appendLog('SYS', 'WebSocket connected.');
+    };
+
+    ws.onmessage = (e) => {
+        msgCount++;
+        document.getElementById('msg-count').textContent = msgCount;
+
+        try {
+            const frame = JSON.parse(e.data);
+
+            if (frame.error) {
+                appendLog('ERR', 'Broker: ' + frame.error);
+                return;
+            }
+
+            if (frame.tags && frame.tags.includes('heartbeat')) {
+                const hb = frame.parsed;
+
+                // 更新仪表盘
+                document.getElementById('val-seq').textContent   = hb.seq;
+                document.getElementById('val-uptime').textContent = hb.uptime_s;
+                document.getElementById('val-heap').textContent  = hb.free_heap.toLocaleString();
+
+                // 推入波形
+                pushPoint(hb.free_heap, hb.uptime_s);
+
+                appendLog('HB', `seq=${hb.seq}  uptime=${hb.uptime_s}s  heap=${hb.free_heap.toLocaleString()}B`);
+            } else {
+                appendLog('RAW', frame.raw);
+            }
+        } catch {
+            appendLog('RAW', e.data);
+        }
+    };
+
+    ws.onclose = () => {
+        document.getElementById('ws-status').textContent = 'Disconnected';
+        const dot = document.getElementById('ws-dot');
+        dot.classList.remove('online', 'pulse');
+        dot.classList.add('offline');
+        appendLog('ERR', 'WS disconnected — retry in 3s…');
+        setTimeout(connectWS, 3000);
+    };
+}
+
+connectWS();
+
+// ── Commands ─────────────────────────────────────────────────
+function sendCmd(cmd) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(cmd);
+        appendLog('CMD', cmd);
+    } else {
+        appendLog('ERR', 'WS not open — cannot send command');
+    }
+}
+
+function sendCustom() {
+    const input = document.getElementById('custom-cmd');
+    const cmd   = input.value.trim();
+    if (cmd) { sendCmd(cmd); input.value = ''; }
+}
+</script>
+</body>
+</html>
