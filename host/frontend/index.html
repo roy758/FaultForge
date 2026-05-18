@@ -170,6 +170,7 @@
         .log-tag   { width: 40px; display: inline-block; text-align: center; font-weight: 600; flex-shrink: 0; }
         .tag-SYS   { color: var(--text-muted); }
         .tag-HB    { color: var(--accent-green); }
+        .tag-MSG   { color: var(--accent-blue); }
         .tag-CMD   { color: var(--accent-red); }
         .tag-RAW   { color: var(--text-main); }
         .tag-ERR   { color: red; }
@@ -188,6 +189,26 @@
         }
         .stat-label { color: var(--text-muted); margin-bottom: 3px; }
         .stat-val   { font-size: 15px; font-weight: 500; }
+
+        /* ── Data Stream ────────────────────────────────── */
+        .data-stream-wrapper {
+            background-color: var(--bg-card);
+            border: 2px solid var(--border-ink);
+            border-radius: 4px;
+            height: 220px; overflow-y: auto;
+            background-image: repeating-linear-gradient(transparent, transparent 31px, rgba(214,208,196,0.5) 31px, rgba(214,208,196,0.5) 32px);
+            line-height: 32px; padding: 0 20px;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.02), 5px 5px 0 var(--shadow-color);
+        }
+
+        .data-entry {
+            font-family: var(--font-mono); font-size: 13px;
+            display: flex; gap: 15px; align-items: center;
+        }
+        .data-time  { color: var(--text-muted); font-size: 12px; flex-shrink: 0; }
+        .data-seq   { color: var(--accent-blue); font-size: 12px; flex-shrink: 0; width: 60px; }
+        .data-fields { color: var(--text-main); }
+        .data-fields span { color: var(--accent-green); font-weight: 500; }
     </style>
 </head>
 <body>
@@ -247,12 +268,8 @@
 
         <div class="chart-legend">
             <div class="legend-item">
-                <div class="legend-swatch" style="background:var(--accent-green);"></div>
-                Free Heap (B)
-            </div>
-            <div class="legend-item">
-                <div class="legend-swatch" style="background:var(--accent-blue);"></div>
-                Uptime (s)
+                <div class="legend-swatch" style="background:var(--accent-red);"></div>
+                STM32 Sine Signal
             </div>
         </div>
 
@@ -262,15 +279,15 @@
 
         <div class="signal-stats">
             <div class="stat-item">
-                <div class="stat-label">Heap Min</div>
+                <div class="stat-label">Val Min</div>
                 <div class="stat-val" id="heap-min">--</div>
             </div>
             <div class="stat-item">
-                <div class="stat-label">Heap Max</div>
+                <div class="stat-label">Val Max</div>
                 <div class="stat-val" id="heap-max">--</div>
             </div>
             <div class="stat-item">
-                <div class="stat-label">Heap Avg</div>
+                <div class="stat-label">Val Avg</div>
                 <div class="stat-val" id="heap-avg">--</div>
             </div>
             <div class="stat-item">
@@ -288,12 +305,23 @@
         </h2>
         <div class="controls-flex">
             <button onclick="sendCmd('ping')">Send Ping</button>
-            <button onclick="sendCmd('led:on')">LED ON</button>
-            <button onclick="sendCmd('led:off')">LED OFF</button>
+            <button onclick="sendCmd('get it')" title="Switch STM32 to sine wave mode">Get It</button>
+            <button onclick="sendCmd('hello')" title="Switch STM32 to hello mode">Hello Mode</button>
+            <button onclick="sendCmd('wave:on')">MESSAGE ON</button>
+            <button onclick="sendCmd('wave:off')">MESSAGE OFF</button>
             <input type="text" id="custom-cmd" placeholder="Custom payload…" onkeypress="if(event.key==='Enter') sendCustom()">
             <button onclick="sendCustom()">Execute</button>
             <button class="danger" onclick="clearChart()">Clear Chart</button>
         </div>
+    </div>
+
+    <!-- Data Stream -->
+    <div class="sketch-card">
+        <h2 class="section-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            Data Stream
+        </h2>
+        <div class="data-stream-wrapper" id="data-stream"></div>
     </div>
 
     <!-- Live Logs -->
@@ -318,8 +346,37 @@ let heapData  = [];
 let uptimeData = [];
 let timeLabels = [];
 let heapAll   = [];
+let waveAll   = [];
 let lastMsgTs = null;
 let rateTimer = null;
+
+// ── Data Stream ───────────────────────────────────────────────
+const dataStreamEl = document.getElementById('data-stream');
+
+function appendDataStream(hb) {
+    const time = new Date().toLocaleTimeString('en-US', { hour12:false });
+    const div  = document.createElement('div');
+    div.className = 'data-entry';
+    div.innerHTML = `<span class="data-time">${time}</span>`
+        + `<span class="data-seq">#${hb.seq}</span>`
+        + `<span class="data-fields">uptime=<span>${hb.uptime_s}s</span>  heap=<span>${hb.free_heap.toLocaleString()}B</span></span>`;
+    dataStreamEl.appendChild(div);
+    if (dataStreamEl.children.length > 200) dataStreamEl.removeChild(dataStreamEl.firstChild);
+    dataStreamEl.scrollTop = dataStreamEl.scrollHeight;
+}
+
+function appendDataStreamHello(data) {
+    const time = new Date().toLocaleTimeString('en-US', { hour12:false });
+    const div  = document.createElement('div');
+    div.className = 'data-entry';
+    const seq = data.seq !== undefined ? data.seq : '?';
+    div.innerHTML = `<span class="data-time">${time}</span>`
+        + `<span class="data-seq" style="color:var(--accent-blue)">#${seq}</span>`
+        + `<span class="data-fields">msg=<span>${data.msg}</span></span>`;
+    dataStreamEl.appendChild(div);
+    if (dataStreamEl.children.length > 200) dataStreamEl.removeChild(dataStreamEl.firstChild);
+    dataStreamEl.scrollTop = dataStreamEl.scrollHeight;
+}
 
 // ── Log ──────────────────────────────────────────────────────
 const logEl = document.getElementById('log-container');
@@ -345,28 +402,14 @@ const chart = new Chart(ctx, {
         labels: [],
         datasets: [
             {
-                label: 'Free Heap (B)',
+                label: 'Breathing',
                 data: [],
-                borderColor: '#608060',
-                backgroundColor: 'rgba(96,128,96,0.08)',
-                borderWidth: 1.5,
-                pointRadius: 2,
-                pointHoverRadius: 4,
-                tension: 0.35,
-                fill: true,
-                yAxisID: 'y',
-            },
-            {
-                label: 'Uptime (s)',
-                data: [],
-                borderColor: '#4A6FA5',
-                backgroundColor: 'transparent',
-                borderWidth: 1.5,
+                borderColor: '#C86F54',
+                backgroundColor: 'rgba(200,111,84,0.08)',
+                borderWidth: 2,
                 pointRadius: 0,
-                tension: 0.35,
-                fill: false,
-                yAxisID: 'y2',
-                borderDash: [4, 3],
+                tension: 0.4,
+                fill: true,
             }
         ]
     },
@@ -386,23 +429,15 @@ const chart = new Chart(ctx, {
                 }
             },
             y: {
-                position: 'left',
+                min: -1.2,
+                max:  1.2,
                 grid: { color: 'rgba(130,124,117,0.15)' },
                 ticks: {
                     font: { family: "'JetBrains Mono', monospace", size: 10 },
-                    color: '#608060',
-                    callback: v => (v >= 1000 ? (v/1000).toFixed(0)+'k' : v),
+                    color: '#C86F54',
+                    callback: v => v.toFixed(1),
                 },
-                title: { display: true, text: 'Heap (B)', color: '#608060', font: { size: 11 } }
-            },
-            y2: {
-                position: 'right',
-                grid: { drawOnChartArea: false },
-                ticks: {
-                    font: { family: "'JetBrains Mono', monospace", size: 10 },
-                    color: '#4A6FA5',
-                },
-                title: { display: true, text: 'Uptime (s)', color: '#4A6FA5', font: { size: 11 } }
+                title: { display: true, text: 'Amplitude', color: '#C86F54', font: { size: 11 } }
             }
         },
         plugins: {
@@ -420,29 +455,39 @@ const chart = new Chart(ctx, {
     }
 });
 
-// ── Push data point ──────────────────────────────────────────
+// ── Push heartbeat data point（只更新遥测面板，不进波形图）────────
 function pushPoint(heap, uptime) {
-    const label = new Date().toLocaleTimeString('en-US', { hour12:false });
-
-    chart.data.labels.push(label);
-    chart.data.datasets[0].data.push(heap);
-    chart.data.datasets[1].data.push(uptime);
-
-    if (chart.data.labels.length > MAX_POINTS) {
-        chart.data.labels.shift();
-        chart.data.datasets[0].data.shift();
-        chart.data.datasets[1].data.shift();
-    }
-
-    chart.update('none'); // 不触发动画，保持流畅
-
-    // 统计
     heapAll.push(heap);
     document.getElementById('heap-min').textContent = Math.min(...heapAll).toLocaleString();
     document.getElementById('heap-max').textContent = Math.max(...heapAll).toLocaleString();
     document.getElementById('heap-avg').textContent = Math.round(heapAll.reduce((a,b)=>a+b,0)/heapAll.length).toLocaleString();
 
-    // 更新包速率（每 2s 计算一次）
+    const now = Date.now();
+    if (lastMsgTs) {
+        const dt = (now - lastMsgTs) / 1000;
+        document.getElementById('pkt-rate').textContent = dt > 0 ? (1/dt).toFixed(2)+' /s' : '-- /s';
+    }
+    lastMsgTs = now;
+}
+
+// ── Push STM32 sine wave data point ──────────────────────────
+function pushWave(value) {
+    const label = new Date().toLocaleTimeString('en-US', { hour12:false, fractionalSecondDigits: 1 });
+    chart.data.labels.push(label);
+    chart.data.datasets[0].data.push(value);
+    if (chart.data.labels.length > MAX_POINTS) {
+        chart.data.labels.shift();
+        chart.data.datasets[0].data.shift();
+    }
+    chart.update('none');
+
+    // 更新信号统计栏
+    waveAll.push(value);
+    if (waveAll.length > 200) waveAll.shift();
+    document.getElementById('heap-min').textContent = Math.min(...waveAll).toFixed(3);
+    document.getElementById('heap-max').textContent = Math.max(...waveAll).toFixed(3);
+    document.getElementById('heap-avg').textContent = (waveAll.reduce((a,b)=>a+b,0)/waveAll.length).toFixed(3);
+
     const now = Date.now();
     if (lastMsgTs) {
         const dt = (now - lastMsgTs) / 1000;
@@ -454,7 +499,6 @@ function pushPoint(heap, uptime) {
 function clearChart() {
     chart.data.labels = [];
     chart.data.datasets[0].data = [];
-    chart.data.datasets[1].data = [];
     chart.update();
     heapAll = [];
     ['heap-min','heap-max','heap-avg'].forEach(id => document.getElementById(id).textContent = '--');
@@ -503,16 +547,22 @@ function connectWS() {
 
             if (frame.tags && frame.tags.includes('heartbeat')) {
                 const hb = frame.parsed;
-
-                // 更新仪表盘
-                document.getElementById('val-seq').textContent   = hb.seq;
+                document.getElementById('val-seq').textContent    = hb.seq;
                 document.getElementById('val-uptime').textContent = hb.uptime_s;
-                document.getElementById('val-heap').textContent  = hb.free_heap.toLocaleString();
-
-                // 推入波形
+                document.getElementById('val-heap').textContent   = hb.free_heap.toLocaleString();
                 pushPoint(hb.free_heap, hb.uptime_s);
-
+                appendDataStream(hb);
                 appendLog('HB', `seq=${hb.seq}  uptime=${hb.uptime_s}s  heap=${hb.free_heap.toLocaleString()}B`);
+            } else if (frame.tags && frame.tags.includes('hello')) {
+                // STM32 打招呼阶段
+                const d = frame.parsed;
+                appendDataStreamHello(d);
+                appendLog('MSG', `[STM32] #${d.seq !== undefined ? d.seq : '?'} "${d.msg}"`);
+            } else if (frame.tags && frame.tags.includes('wave')) {
+                // STM32 正弦波数据
+                const v = frame.parsed.value !== undefined ? frame.parsed.value : frame.parsed.wave;
+                pushWave(v);
+                // wave 消息不写日志，避免刷屏
             } else {
                 appendLog('RAW', frame.raw);
             }

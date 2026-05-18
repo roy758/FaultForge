@@ -13,18 +13,24 @@ class ProcessedMessage:
 
 
 class HeartbeatProcessor:
-    """Parses ESP32 heartbeat JSON: {"seq":N, "uptime_s":N, "free_heap":N}"""
-
-    REQUIRED_KEYS = {"seq", "uptime_s", "free_heap"}
+    DATA_KEYS = {"seq", "uptime_s", "free_heap"}
 
     def process(self, raw: str) -> ProcessedMessage:
         parsed = None
         tags: List[str] = []
         try:
             obj = json.loads(raw)
-            if isinstance(obj, dict) and self.REQUIRED_KEYS.issubset(obj):
-                parsed = obj
-                tags.append("heartbeat")
+            if isinstance(obj, dict):
+                msg_type = obj.get("type", "")
+                if msg_type == "DATA" or self.DATA_KEYS.issubset(obj):
+                    parsed = obj
+                    tags.append("heartbeat")
+                elif "msg" in obj:
+                    parsed = obj
+                    tags.append("hello")
+                elif msg_type == "WAVE" or "wave" in obj or "value" in obj:
+                    parsed = obj
+                    tags.append("wave")
         except (json.JSONDecodeError, ValueError):
             pass
         return ProcessedMessage(raw=raw, parsed=parsed, tags=tags)
